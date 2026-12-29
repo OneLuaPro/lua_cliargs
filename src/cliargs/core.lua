@@ -205,7 +205,7 @@ local function create_core()
   ---        The config file format, which has to be one of:
   ---        "lua", "json", "ini", or "yaml".
   ---        When this is left blank, we try to auto-detect the format from the
-  ---        file extension.
+  ---        file extension (in upper or lower case).
   ---
   --- @param {string} [group="cli"]
   ---        INI files only: group that lists the default values. For example:
@@ -214,17 +214,24 @@ local function create_core()
   ---        quiet=true
   ---        compress=lzma
   ---
-  --- @param {bool} [default=true]
-  ---        INI files only: whether or not boolean values ("true" and "false")
-  ---        will be cast into Lua booleans automatically. If set to false,
-  ---        string values "true" or "false" will be assigned to config value.
+  --- @param {bool} [no_cast=false]
+  ---        INI files only: values are trimmed, and boolean values ("true" and
+  ---        "false") are cast into Lua booleans automatically. If set to true,
+  ---        the values are returned the way the inifile module reads them.
   ---
-  --- @return {true|union<nil, string>}
-  ---         Returns true on successful load. Otherwise, nil and an error
-  ---         message are returned instead.
+  --- @return {table|union<nil, string>}
+  ---         Returns the table with the values on successful load, ready for
+  ---         [cli#load_defaults](). Otherwise, nil and an error message are
+  ---         returned instead.
   function cli:read_defaults(path, format, group, no_cast)
     if not format then
-      format = path:match('%.([^%.]+)$')
+      format = path:match('%.([^%./\\]+)$')
+
+      if not format then
+        return nil, 'Unable to detect the file format of "' .. path .. '"'
+      end
+
+      format = format:lower()
     end
 
     local loader = config_loader.FORMAT_LOADERS[format]
@@ -357,7 +364,7 @@ local function create_core()
 
     maxcount = tonumber(maxcount or 1)
 
-    assert(maxcount > 0 and maxcount < 1000,
+    assert(maxcount and maxcount > 0 and maxcount < 1000,
       "Maxcount must be a number from 1 to 999"
     )
 
@@ -407,7 +414,8 @@ local function create_core()
   ---
   --- @param {function} [callback]
   ---
-  ---        A callback to invoke when this option is parsed.
+  ---        A callback to invoke when this option is parsed. For an empty value
+  ---        (`--expanded-key=`) it receives an empty string.
   ---
   --- @example
   ---
@@ -484,6 +492,10 @@ local function create_core()
 
     assert(type(key) == "string" and type(desc) == "string",
       "Key and description are mandatory arguments (Strings)"
+    )
+
+    assert(is_callable(callback) or callback == nil,
+      "Callback argument: expected a function or nil"
     )
 
     local k, ek, v = disect(key)

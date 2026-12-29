@@ -131,12 +131,15 @@ local function create_printer(get_parser_state)
 
     if optargument then
       local optarg_desc = ' ' .. optargument.desc
-      local default_value = optargument.maxcount > 1 and
-        optargument.default[1] or
-        optargument.default
+      local default_value = optargument.default
 
-      if #optargument.default > 0 then
-        optarg_desc = optarg_desc .. " (optional, default: " .. tostring(default_value[1]) .. ")"
+      -- redefine_default() may have replaced the table by a plain value
+      if type(default_value) == 'table' then
+        default_value = default_value[1]
+      end
+
+      if default_value ~= nil then
+        optarg_desc = optarg_desc .. " (optional, default: " .. tostring(default_value) .. ")"
       else
         optarg_desc = optarg_desc .. " (optional)"
       end
@@ -163,22 +166,41 @@ local function create_printer(get_parser_state)
     return msg
   end
 
+  -- @param {table} values
+  --        The parsed values, by key and expanded key.
   function printer.dump_internal_state(values)
     local state = get_parser_state()
     local required = filter(state.options, 'type', K.TYPE_ARGUMENT)
     local optional = filter(state.options, 'type', K.TYPE_OPTION)
     local optargument = filter(state.options, 'type', K.TYPE_SPLAT)[1]
     local maxlabel = get_max_label_length()
+    local provided = _G.arg or {}
     local msg = ''
 
     local function print(fragment)
       msg = msg .. fragment .. '\n'
     end
 
-    print("\n======= Provided command line =============")
-    print("\nNumber of arguments: ", #arg)
+    local function format_value(value)
+      if type(value) == "string" then
+        return "'" .. value .. "'"
+      elseif type(value) == "table" then
+        local items = {}
 
-    for i,v in ipairs(arg) do -- use gloabl 'arg' not the modified local 'args'
+        for i, item in ipairs(value) do
+          items[i] = format_value(item)
+        end
+
+        return "{" .. table.concat(items, ", ") .. "}"
+      end
+
+      return tostring(value) .. " (" .. type(value) .. ")"
+    end
+
+    print("\n======= Provided command line =============")
+    print("\nNumber of arguments: " .. #provided)
+
+    for i,v in ipairs(provided) do -- use global 'arg' not the modified local 'args'
       print(string.format("%3i = '%s'", i, v))
     end
 
@@ -188,15 +210,16 @@ local function create_printer(get_parser_state)
       print(
         "  " ..
         entry.key .. string.rep(" ", maxlabel + 2 - #entry.key) ..
-        " => '" ..
-        tostring(values[entry]) ..
-        "'"
+        " => " ..
+        format_value(values[entry.key])
       )
     end
 
     if optargument then
+      local splat_value = values[optargument.key]
+
       print(
-        "\nOptional arguments:" ..
+        "\nOptional arguments: " ..
         optargument.key ..
         "; allowed are " ..
         tostring(optargument.maxcount) ..
@@ -207,21 +230,17 @@ local function create_printer(get_parser_state)
           print(
             "  " .. optargument.key ..
             string.rep(" ", maxlabel + 2 - #optargument.key) ..
-            " => '" ..
-            optargument.key ..
-            "'"
+            " => " ..
+            format_value(splat_value)
           )
       else
-        for i = 1, optargument.maxcount do
-          if values[optargument] and values[optargument][i] then
-            print(
-              "  " .. tostring(i) ..
-              string.rep(" ", maxlabel + 2 - #tostring(i)) ..
-              " => '" ..
-              tostring(values[optargument][i]) ..
-              "'"
-            )
-          end
+        for i, value in ipairs(splat_value or {}) do
+          print(
+            "  " .. tostring(i) ..
+            string.rep(" ", maxlabel + 2 - #tostring(i)) ..
+            " => " ..
+            format_value(value)
+          )
         end
       end
     end
@@ -230,13 +249,7 @@ local function create_printer(get_parser_state)
     local doubles = {}
     for _, entry in pairs(optional) do
       if not doubles[entry] then
-        local value = values[entry]
-
-        if type(value) == "string" then
-          value = "'"..value.."'"
-        else
-          value = tostring(value) .." (" .. type(value) .. ")"
-        end
+        local value = format_value(values[entry.key or entry.expanded_key])
 
         print("  " .. entry.label .. string.rep(" ", maxlabel + 2 - #entry.label) .. " => " .. value)
 

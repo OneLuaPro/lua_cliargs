@@ -116,6 +116,15 @@ describe("cliargs - options", function()
       end)
     end)
 
+    context('for an option whose name starts with no-', function()
+      it('works', function()
+        cli:option('--no-proxy=HOST', '...')
+
+        assert.equal(helpers.parse(cli, '--no-proxy=example.com')['no-proxy'], 'example.com')
+        assert.equal(helpers.parse(cli, '--no-proxy example.com')['no-proxy'], 'example.com')
+      end)
+    end)
+
     context('given multiple values', function()
       before_each(function()
         cli:option('-k, --key=OPTIONS', '...', {})
@@ -171,6 +180,13 @@ describe("cliargs - options", function()
       assert.same(helpers.parse(cli, '').sources, {})
     end)
 
+    it('lets me reset a list of default values', function()
+      cli:option('-i, --input=VALUE', '...', { 'a', 'b' })
+
+      assert.same(helpers.parse(cli, '--input='), { i = {}, input = {} })
+      assert.same(helpers.parse(cli, '-i c --input='), { i = { 'c' }, input = { 'c' } })
+    end)
+
     it('lets me override/reset the default value', function()
       cli:option('--compress=URL', '...', 'lzma')
       assert.equal(helpers.parse(cli, '--compress=').compress, nil)
@@ -221,6 +237,18 @@ describe("cliargs - options", function()
 
         local _, err = helpers.parse(cli, '-c lzma', true)
         assert.equal('>>> bad argument <<<', err)
+      end)
+    end)
+
+    context('given an empty value', function()
+      it('passes an empty string', function()
+        call_args = {}
+        cli:option('-c, --compress=VALUE', '...', 'gzip', capture)
+
+        local args = helpers.parse(cli, '--compress=')
+
+        assert.same(call_args, { { 'compress', '', 'c' } })
+        assert.same(args, {})
       end)
     end)
 

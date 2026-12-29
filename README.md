@@ -107,6 +107,12 @@ Many thanks to everyone who reported bugs, provided fixes, and added entirely ne
 ### unreleased
 
 - [breaking] the (optional) yaml library has been changed to lyaml which is available for Lua 5.4+. This change is only breaking if you used the yaml library. Ref GH-82.
+- `cli:read_defaults()` no longer raises an error for INI files with numbers or with booleans written as `quiet=true`. If the file or the group is missing, or a Lua file fails, it returns `nil` and an error message. The file extension may be in upper case.
+- options and flags may have names that start with `no-`, e.g. `--no-color` or `--no-proxy=HOST`
+- a space before the value indicator also works for keys with characters other than letters and digits, e.g. `--log_file FILE`
+- an empty value (`--input=`) of an option with a list of defaults gives an empty list, and callbacks receive an empty string; both used to receive an internal marker
+- `--help`, `-h` and the names of commands are plain arguments after `--`
+- the help listing shows the default value of a splat argument that may be repeated, and `--__DUMP__` shows the parsed values
 
 ### 3.0-2
 

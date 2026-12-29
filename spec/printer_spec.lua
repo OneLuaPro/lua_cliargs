@@ -218,6 +218,25 @@ describe('printer', function()
             INPUTS directories to read from (optional, default: foo)
         ]==]
       end)
+
+      it('prints the default value if it may be repeated', function()
+        cli:splat("INPUTS", "directories to read from", 'foo', 3)
+
+        assert_msg [==[
+          ARGUMENTS:
+            INPUTS directories to read from (optional, default: foo)
+        ]==]
+      end)
+
+      it('prints a redefined default value', function()
+        cli:splat("INPUTS", "directories to read from", 'foo')
+        cli:redefine_default('INPUTS', 'bar')
+
+        assert_msg [==[
+          ARGUMENTS:
+            INPUTS directories to read from (optional, default: bar)
+        ]==]
+      end)
     end)
   end)
 
@@ -242,22 +261,31 @@ describe('printer', function()
       assert.equal(trim [==[
         ======= Provided command line =============
 
-        Number of arguments:
+        Number of arguments: 1
           1 = 'spec/printer_spec.lua'
 
         ======= Parsed command line ===============
 
         Arguments:
-          OUTPUT                 => 'nil'
+          OUTPUT                 => '/tmp/out'
 
-        Optional arguments:INPUTS; allowed are 100 arguments
+        Optional arguments: INPUTS; allowed are 100 arguments
+          1                      => 'a'
+          2                      => 'b'
 
         Optional parameters:
-          -c, --compress=VALUE   => nil (nil)
-          -q, --quiet            => nil (nil)
+          -c, --compress=VALUE   => 'lzma'
+          -q, --quiet            => true (boolean)
 
         ===========================================
-      ]==], trim(cli.printer.dump_internal_state({})))
+      ]==], trim(cli.printer.dump_internal_state({
+        OUTPUT = '/tmp/out',
+        INPUTS = { 'a', 'b' },
+        c = 'lzma',
+        compress = 'lzma',
+        q = true,
+        quiet = true
+      })))
     end)
 
     it('does not fail with an optarg of 1 reptitions', function()

@@ -92,6 +92,10 @@ describe("cliargs::core", function()
       local _, err = cli:parse({'--__DUMP__', '/tmp/out', '/tmp/in.1', '/tmp/in.2', '/tmp/in.3' })
 
       assert.matches('======= Provided command line =============', err)
+      assert.matches("OUTPUT +=> '/tmp/out'", err)
+      assert.matches("2 +=> '/tmp/in%.2'", err)
+      assert.matches("%-c, %-%-compress=VALUE +=> nil %(nil%)", err)
+      assert.matches("%-q, %-%-quiet +=> true %(boolean%)", err)
     end)
   end)
 
@@ -213,6 +217,76 @@ describe("cliargs::core", function()
   end)
 
 
+  describe('#read_defaults', function()
+    local function write_file(ext, contents)
+      local path = os.tmpname()
+      os.remove(path)
+      path = path .. ext
+
+      local file = assert(io.open(path, 'w'))
+      file:write(contents)
+      file:close()
+
+      finally(function() os.remove(path) end)
+
+      return path
+    end
+
+    it('casts and trims the values of an INI file, with and without blanks', function()
+      local path = write_file('.ini',
+        '[cli]\nquiet=true\ndebug = false\ncompress = lzma \njobs=5\nlevel = 7\n')
+      local config, err = cli:read_defaults(path)
+
+      assert.equal(err, nil)
+      assert.same({
+        quiet = true,
+        debug = false,
+        compress = 'lzma',
+        jobs = 5,
+        level = 7
+      }, config)
+    end)
+
+    it('returns an error if the group is missing in an INI file', function()
+      local config, err = cli:read_defaults('spec/fixtures/config.ini', nil, 'nope')
+
+      assert.equal(config, nil)
+      assert.equal("No group 'nope' in spec/fixtures/config.ini", err)
+    end)
+
+    for _, ext in ipairs({ 'ini', 'json', 'lua' }) do
+      it('returns an error if the file does not exist: ' .. ext, function()
+        local config, err = cli:read_defaults('spec/fixtures/nope.' .. ext)
+
+        assert.equal(config, nil)
+        assert.matches('nope%.' .. ext, err)
+      end)
+    end
+
+    it('returns an error if a Lua file fails', function()
+      local config, err = cli:read_defaults(write_file('.lua', 'error("boom")\n'))
+
+      assert.equal(config, nil)
+      assert.matches('boom', err)
+    end)
+
+    it('takes the file extension in upper case', function()
+      local config, err = cli:read_defaults(write_file('.INI', '[cli]\nquiet=true\n'))
+
+      assert.equal(err, nil)
+      assert.same({ quiet = true }, config)
+    end)
+
+    it('returns an error if there is no file extension', function()
+      for _, path in ipairs({ 'programrc', 'conf.d/programrc', 'conf.d\\programrc' }) do
+        local config, err = cli:read_defaults(path)
+
+        assert.equal(config, nil)
+        assert.equal('Unable to detect the file format of "' .. path .. '"', err)
+      end
+    end)
+  end)
+
   describe('#read_defaults_from_ini_file_group_no_cast', function()
     local args, err
 
@@ -258,11 +332,7 @@ describe("cliargs::core", function()
 
       local config
 
-        -- failing test case for #64 below
-        -- config, err = cli:read_defaults('spec/fixtures/config.ini', 'ini', 'database', false)
-
-        -- intermediate: prevent failure with Travis CI
-        config, err = cli:read_defaults('spec/fixtures/config.ini', 'ini', 'database', true)
+        config, err = cli:read_defaults('spec/fixtures/config.ini', 'ini', 'database', false)
 
         assert.equal(err, nil)
         assert.same(config, {

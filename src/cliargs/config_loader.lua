@@ -31,7 +31,13 @@ return {
       return nil, err
     end
 
-    return file()
+    local ok, config_or_err = pcall(file)
+
+    if not ok then
+      return nil, config_or_err
+    end
+
+    return config_or_err
   end,
 
   --- Load configuration from a JSON file.
@@ -73,14 +79,15 @@ return {
   ---     quiet = true
   ---     compress = lzma
   ---
-  --- The routine will automatically cast boolean values ("true" and "false")
-  --- into Lua booleans. You may opt out of this behavior by passing `false`
-  --- to `no_cast`.
+  --- The routine will automatically trim the values and cast boolean values
+  --- ("true" and "false") into Lua booleans. You may opt out of this behavior
+  --- by passing `true` to `no_cast`; the values are then returned the way
+  --- inifile reads them. Note that inifile itself already turns `5` into a
+  --- number, and `quiet=true` (without blanks) into a boolean.
   ---
   --- [1] http://docs.bartbes.com/inifile
   from_ini = function(filepath, group, no_cast)
     local inifile = require 'inifile'
-    local config, err
 
     group = group or 'cli'
 
@@ -88,27 +95,45 @@ return {
       'You must provide an INI group to read from.'
     )
 
-    config, err = inifile.parse(filepath)
+    -- inifile raises an error if it can't open the file, so try that first
+    local file, open_err = io.open(filepath, "r")
 
-    if not config and err then
-      return nil, err
+    if not file then
+      return nil, open_err
+    end
+
+    file:close()
+
+    local ok, config_or_err = pcall(inifile.parse, filepath)
+
+    if not ok then
+      return nil, config_or_err
+    end
+
+    local config = config_or_err[group]
+
+    if not config then
+      return nil, "No group '" .. group .. "' in " .. filepath
     end
 
     if not no_cast then
-      for k, src_value in pairs(config[group]) do
-        local v = trim(src_value)
+      for k, v in pairs(config) do
+        -- inifile may have cast the value to a number or a boolean already
+        if type(v) == 'string' then
+          v = trim(v)
 
-        if v == 'true' then
-          v = true
-        elseif v == 'false' then
-          v = false
+          if v == 'true' then
+            v = true
+          elseif v == 'false' then
+            v = false
+          end
+
+          config[k] = v
         end
-
-        config[group][k] = v
       end
     end
 
-    return config[group]
+    return config
   end,
 
   --- Load configuration from a YAML file.

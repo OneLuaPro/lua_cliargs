@@ -27,4 +27,13 @@ describe("utils::disect", function()
   assert_disect("-v --value VALUE", { 'v', 'value', 'VALUE' })
   assert_disect("-v, --value=VALUE", { 'v', 'value', 'VALUE' })
   assert_disect("-v, --value VALUE", { 'v', 'value', 'VALUE' })
+
+  -- keys with other characters than letters and digits
+  assert_disect("--log-file FILE", { nil, 'log-file', 'FILE' })
+  assert_disect("--log_file FILE", { nil, 'log_file', 'FILE' })
+  assert_disect("-l, --log_file FILE", { 'l', 'log_file', 'FILE' })
+  assert_disect("-l --log_file FILE", { 'l', 'log_file', 'FILE' })
+  assert_disect("-l_f --log.file FILE", { 'l_f', 'log.file', 'FILE' })
+  assert_disect("--%d FORMAT", { nil, '%d', 'FORMAT' })
+  assert_disect("--range=A -B", { nil, 'range', 'A -B' })
 end)

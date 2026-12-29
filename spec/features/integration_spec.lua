@@ -148,5 +148,24 @@ describe("integration: parsing", function()
         quiet = nil
       })
     end)
+
+    it('does not take --help or -h for a request for help after --', function()
+      local args, err = helpers.parse(cli, '-- --help -h')
+
+      assert.equal(err, nil)
+      assert.same(args, { INPUT = "--help", OUTPUT = "-h" })
+    end)
+
+    it('does not invoke a command after --', function()
+      local called = false
+
+      cli:command('log', '...'):action(function() called = true end)
+
+      local args, err = helpers.parse(cli, '-- log')
+
+      assert.equal(err, nil)
+      assert.same(args, { INPUT = "log" })
+      assert.equal(called, false)
+    end)
   end)
 end)

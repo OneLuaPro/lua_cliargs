@@ -20,6 +20,23 @@ local function clone_table_remove(t, index)
   return clone
 end
 
+-- Find the option for a key from the command line.
+--
+-- disect_argument() takes "no-" for the negation of a flag, but it may just as
+-- well belong to the name of the option, e.g. `--no-proxy=HOST`.
+local function find_option(key, negated, options)
+  if key and negated then
+    local full_key = "no-" .. key
+    local entry = lookup(full_key, full_key, options)
+
+    if entry and (entry.key == full_key or entry.expanded_key == full_key) then
+      return entry, full_key, false
+    end
+  end
+
+  return lookup(key, key, options), key, negated
+end
+
 -------------------------------------------------------------------------------
 -- PARSE ROUTINES
 -------------------------------------------------------------------------------
@@ -28,6 +45,11 @@ function p.invoke_command(args, options, done)
   local commands = filter(options, 'type', K.TYPE_COMMAND)
 
   for index, opt in ipairs(args) do
+    -- whatever follows the end-of-options indicator is a plain argument
+    if opt == "--" then
+      break
+    end
+
     local command = filter(commands, '__key__', opt)[1]
 
     if command then
@@ -68,8 +90,10 @@ end
 
 function p.print_help(args, printer, done)
   -- has --help or -h ? display the help listing and abort!
-  for _, v in pairs(args) do
-    if v == "--help" or v == "-h" then
+  for _, v in ipairs(args) do
+    if v == "--" then
+      break
+    elseif v == "--help" or v == "-h" then
       return nil, printer.generate_help_and_usage()
     end
   end
@@ -109,7 +133,10 @@ function p.process_arguments(args, options, done)
 
     -- an option:
     elseif not argument_delimiter_found and symbol then
-      local entry = lookup(key, key, options)
+      local is_null = false
+      local entry
+
+      entry, key, flag_negated = find_option(key, flag_negated, options)
 
       if not key or not entry then
         local option_type = value and "option" or "flag"
@@ -137,7 +164,8 @@ function p.process_arguments(args, options, done)
           --
           --    --compress=
           if curr_opt:find('=') then
-            value = '__CLIARGS_NULL__'
+            value = ''
+            is_null = true
           else
             -- NOTE: this has the potential to be buggy and swallow the next
             -- entry as this entry's value even though that entry may be an
@@ -155,7 +183,7 @@ function p.process_arguments(args, options, done)
         end
       end
 
-      table.insert(values, { entry = entry, value = value })
+      table.insert(values, { entry = entry, value = value, is_null = is_null })
 
       if entry.callback then
         local altkey = entry.key
@@ -243,15 +271,22 @@ function p.collect_results(cli_values, options)
   local results = {}
   local function collect_with_default(entry)
     local entry_values = {}
-    local _
+    local specified = false
 
     for _, item in ipairs(cli_values) do
       if item.entry == entry then
-        table.insert(entry_values, item.value)
+        specified = true
+
+        if not item.is_null then
+          table.insert(entry_values, item.value)
+        elseif type(entry.default) ~= 'table' then
+          -- the last value wins, so forget the ones before
+          entry_values = {}
+        end
       end
     end
 
-    if #entry_values == 0 then
+    if not specified then
       return type(entry.default) == 'table' and entry.default or { entry.default }
     else
       return entry_values
@@ -276,10 +311,6 @@ function p.collect_results(cli_values, options)
     if maxcount == 1 and type(entry_cli_values) == 'table' then
       -- take the last value
       entry_value = entry_cli_values[#entry_cli_values]
-
-      if entry_value == '__CLIARGS_NULL__' then
-        entry_value = nil
-      end
     end
 
     write(entry, entry_value)
@@ -304,7 +335,7 @@ return function(arguments, options, printer)
         return p.process_arguments(args_without_dump, options, function(values, arg_count)
           return p.validate(options, arg_count, function()
             if dump then
-              return nil, printer.dump_internal_state(values)
+              return nil, printer.dump_internal_state(p.collect_results(values, options))
             else
               return p.collect_results(values, options)
             end

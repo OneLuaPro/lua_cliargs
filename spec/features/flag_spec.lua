@@ -135,9 +135,34 @@ describe("cliargs - flags", function()
         assert.matches('may not be negated', err)
       end)
     end)
+
+    context('when the name of a flag starts with no- (--no-color)', function()
+      it('works', function()
+        cli:flag('--no-color', '...')
+
+        assert.same(helpers.parse(cli, '--no-color'), { ['no-color'] = true })
+
+        local _, err = helpers.parse(cli, '--color')
+        assert.matches('unknown', err)
+      end)
+
+      it('may be defined next to the flag without no-', function()
+        cli:flag('--color', '...')
+        cli:flag('--no-color', '...')
+
+        assert.same(helpers.parse(cli, '--no-color'), { ['no-color'] = true })
+        assert.same(helpers.parse(cli, '--color'), { color = true })
+      end)
+    end)
   end)
 
   describe('@callback', function()
+    it('must be a function', function()
+      assert.error_matches(function()
+        cli:flag('-q, --quiet', '...', nil, 'nope')
+      end, 'Callback argument')
+    end)
+
     local call_args
     local function capture(key, value, altkey)
       table.insert(call_args, { key, value, altkey })

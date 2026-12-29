@@ -1,7 +1,8 @@
 local split = require('cliargs.utils.split')
 
-local RE_ADD_COMMA = "^%-([%a%d]+)[%s]%-%-"
-local RE_ADJUST_DELIMITER = "(%-%-?)([%a%d]+)[%s]"
+-- a key ends at a space, a comma or a "="
+local RE_ADD_COMMA = "^(%-[^%s,=]+)%s%-%-"
+local RE_ADJUST_DELIMITER = "(%-%-?[^%s,=]+)%s"
 
 -- parameterize the key if needed, possible variations:
 --
@@ -21,27 +22,17 @@ local RE_ADJUST_DELIMITER = "(%-%-?)([%a%d]+)[%s]"
 --     --expanded VALUE
 --     --expanded=VALUE
 local function disect(key)
-  -- characters allowed are a-z, A-Z, 0-9
-  -- extended + values also allow; # @ _ + -
   local k, ek, v, _
-  local dummy
-
-  -- leading "-" or "--"
-  local prefix
 
   -- if there is no comma, between short and extended, add one
-  _, _, dummy = key:find(RE_ADD_COMMA)
-  if dummy then
-    key = key:gsub(RE_ADD_COMMA, "-" .. dummy .. ", --", 1)
-  end
+  key = key:gsub(RE_ADD_COMMA, "%1, --", 1)
 
   -- replace space delimiting the value indicator by "="
   --
   --     -key VALUE => -key=VALUE
   --     --expanded-key VALUE => --expanded-key=VALUE
-  _, _, prefix, dummy = key:find(RE_ADJUST_DELIMITER)
-  if prefix and dummy then
-    key = key:gsub(RE_ADJUST_DELIMITER, prefix .. dummy .. "=", 1)
+  if not key:find("=") then
+    key = key:gsub(RE_ADJUST_DELIMITER, "%1=", 1)
   end
 
   -- if there is no "=", then append one
