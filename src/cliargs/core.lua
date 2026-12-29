@@ -95,8 +95,10 @@ local function create_core()
     --- are forward to that file to process, which is free to use or not use
     --- lua_cliargs in turn.
     ---
-    --- @param {string} file_path
-    ---        Absolute file-path to a lua script to execute.
+    --- @param {string|function} file_path
+    ---        File-path to a lua script to execute, relative to the current
+    ---        directory if it is not absolute. A function has to return the
+    ---        file-path.
     function cmd:file(file_path)
       cmd.__file__ = file_path
       return cmd
@@ -108,6 +110,7 @@ local function create_core()
     --- it will return that in turn!
     ---
     --- @param {function} callback
+    ---        It receives the table with the parsed arguments of the command.
     function cmd:action(callback)
       cmd.__action__ = callback
       return cmd
@@ -122,14 +125,19 @@ local function create_core()
 
   --- CONFIG
 
-  --- Assigns the name of the program which will be used for logging.
+  --- Assigns the name of the program, which is shown in the usage message.
+  ---
+  --- @param {string} in_name
   function cli:set_name(in_name)
     cli.name = in_name
 
     return self
   end
 
-  --- Write down a brief, 1-liner description of what the program does.
+  --- Write down a brief, 1-liner description of what the program does. The help
+  --- listing of the main program shows the descriptions of its commands.
+  ---
+  --- @param {string} in_description
   function cli:set_description(in_description)
     cli.description = in_description
 
@@ -152,6 +160,20 @@ local function create_core()
     colsz = { key_cols or colsz[1], desc_cols or colsz[2] }
   end
 
+  --- Change the default value of an option, a flag or a splat argument that was
+  --- already defined.
+  ---
+  --- @param {string} key
+  ---        The short or the expanded key, without the leading dashes.
+  ---
+  --- @param {*} new_default
+  ---        The new default value. For a flag it is cast to a boolean.
+  ---
+  --- @return {true}
+  ---         When the default value was changed.
+  ---
+  --- @return {nil}
+  ---         When there is no option with this key.
   function cli:redefine_default(key, new_default)
     local entry = lookup(key, key, options)
 
@@ -199,7 +221,7 @@ local function create_core()
   --- Read config values from a configuration file.
   ---
   --- @param {string} path
-  ---        Absolute file path.
+  ---        Path of the file.
   ---
   --- @param {string} [format=nil]
   ---        The config file format, which has to be one of:
@@ -210,9 +232,11 @@ local function create_core()
   --- @param {string} [group="cli"]
   ---        INI files only: group that lists the default values. For example:
   ---
+  ---        ```ini
   ---        [cli]
   ---        quiet=true
   ---        compress=lzma
+  ---        ```
   ---
   --- @param {bool} [no_cast=false]
   ---        INI files only: values are trimmed, and boolean values ("true" and
@@ -264,8 +288,8 @@ local function create_core()
   --- $ ./script.lua ./main.c ./a.out
   --- ```
   ---
-  --- If the user does not pass a value to _every_ argument, the parser will
-  --- raise an error.
+  --- If the user does not pass a value to _every_ argument, [cli#parse]() returns
+  --- an error.
   ---
   --- @param {string} key
   ---
@@ -277,7 +301,9 @@ local function create_core()
   ---        A description for this argument to display in usage help.
   ---
   --- @param {function} [callback]
-  ---        Callback to invoke when this argument is parsed.
+  ---        Callback to invoke when this argument is parsed. It receives the key
+  ---        and the value. If it returns `nil` and an error message, parsing
+  ---        ends with this error.
   function cli:argument(key, desc, callback)
     assert(type(key) == "string" and type(desc) == "string",
       "Key and description are mandatory arguments (Strings)"
@@ -339,16 +365,17 @@ local function create_core()
   --- @param {string} desc
   ---        A description of the argument.
   ---
-  --- @param {*} [default=nil]
+  --- @param {string} [default=nil]
   ---        A default value.
   ---
   --- @param {number} [maxcount=1]
-  ---        The maximum number of occurences allowed.
+  ---        The maximum number of occurrences allowed, from 1 to 999. With 1 the
+  ---        result is a string (or nil), otherwise always a list.
   ---
   --- @param {function} [callback]
   ---        A function to call **everytime** a value for this argument is
-  ---        parsed.
-  ---
+  ---        parsed. It receives the key and the value. If it returns `nil` and
+  ---        an error message, parsing ends with this error.
   function cli:splat(key, desc, default, maxcount, callback)
     assert(#filter(options, 'type', K.TYPE_SPLAT) == 0,
       "Only one splat argument may be defined."
@@ -407,15 +434,22 @@ local function create_core()
   ---
   ---        A description for the argument to be shown in --help.
   ---
-  --- @param {bool} [default=nil]
+  --- @param {*} [default=nil]
   ---
-  ---         A default value to use in case the option was not specified at
-  ---         run-time (the default value is nil if you leave this blank.)
+  ---        A default value to use in case the option was not specified at
+  ---        run-time (the default value is nil if you leave this blank.)
+  ---
+  ---        If you pass a table (e.g. `{}` or `{ "a", "b" }`), the option may be
+  ---        specified several times and its values are collected in a list. The
+  ---        entries of the table are only used if the option was not specified.
   ---
   --- @param {function} [callback]
   ---
-  ---        A callback to invoke when this option is parsed. For an empty value
-  ---        (`--expanded-key=`) it receives an empty string.
+  ---        A callback to invoke when this option is parsed. It receives the key
+  ---        that was used, the value, the other key (or nil) and the argument as
+  ---        it was typed. If it returns `nil` and an error message, parsing ends
+  ---        with this error. For an empty value (`--expanded-key=`) it receives
+  ---        an empty string.
   ---
   --- @example
   ---
@@ -463,11 +497,10 @@ local function create_core()
   --- $ ./script.lua -q
   --- ```
   ---
-  --- Passing a value to a flag raises an error:
+  --- Passing a value to a flag is an error:
   ---
   --- ```bash
   --- $ ./script.lua --quiet=foo
-  --- $ echo $? # => 1
   --- ```
   ---
   --- Flags may be _negatable_ by prepending `[no-]` to their key:
@@ -481,9 +514,19 @@ local function create_core()
   --- unspecified to use compression.
   ---
   --- @param {string} key
+  ---        The argument identifier, `-key`, `--expanded-key` or
+  ---        `-key, --expanded-key`.
+  ---
   --- @param {string} desc
-  --- @param {*} default
-  --- @param {function} callback
+  ---        A description for the flag to be shown in --help.
+  ---
+  --- @param {*} [default=nil]
+  ---        The value if the flag was not specified, it is cast to a boolean.
+  ---        It may be left out in front of a callback.
+  ---
+  --- @param {function} [callback]
+  ---        A callback to invoke when this flag is parsed, with the same
+  ---        arguments as in [cli#option](). The value is true or false.
   function cli:flag(key, desc, default, callback)
     if type(default) == "function" then
       callback = default
@@ -547,28 +590,26 @@ local function create_core()
   ---         (where applicable).
   ---
   --- @return {array<nil, string>}
-  ---         If a parsing error has occured, note that the --help option is
-  ---         also considered an error.
+  ---         If a parsing error has occurred. Note that the --help option is
+  ---         also considered an error, the message is then the help listing.
   function cli:parse(arguments)
     return parser(arguments, options, cli.printer)
   end
 
-  --- Prints the USAGE message.
-  ---
-  --- @return {string}
-  ---         The USAGE message.
+  --- Prints the USAGE message, a single line.
   function cli:print_usage()
     cli.printer.print(cli:get_usage_message())
   end
 
+  --- Returns the USAGE message without printing it.
+  ---
+  --- @return {string}
+  ---         The USAGE message.
   function cli:get_usage_message()
     return cli.printer.generate_usage()
   end
 
-  --- Prints the HELP information.
-  ---
-  --- @return {string}
-  ---         The HELP message.
+  --- Prints the USAGE message and the help listing, like `--help`.
   function cli:print_help()
     cli.printer.print(cli.printer.generate_help_and_usage())
   end

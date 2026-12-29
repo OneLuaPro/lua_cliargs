@@ -1,0 +1,231 @@
+<!-- Source of cliargs.html. CMake fills in the version, cliargs.lua replaces
+     each comment "api: name" by the documentation of this function, which it
+     takes from the comments in src/. -->
+
+# lua_cliargs in OneLuaPro
+
+`cliargs` reads the command line of a script: arguments, options with a value, flags and commands. It also writes the help text. OneLuaPro contains version @CLIARGS_VERSION@ of [lua_cliargs](https://github.com/lunarmodules/lua_cliargs), which the test program `busted` uses as well.
+
+First describe what the script accepts, then call `cli:parse()`:
+
+```lua
+-- convert.lua
+local cli = require "cliargs"
+
+cli:set_name("convert.lua")
+cli:argument("INPUT", "path to the input file")
+cli:splat("OUTPUT", "path to the output files", nil, 10)
+cli:option("-c, --compress=FILTER", "gzip, lzma or none", "gzip")
+cli:option("-i, --include=DIR", "folder to search, may be repeated", {})
+cli:flag("-v, --verbose", "print more messages")
+cli:flag("--[no-]color", "use colors", true)
+
+local args, message = cli:parse()
+if not args then
+   print(message)          -- an error, or the help text after --help
+   os.exit(1)
+end
+
+print("INPUT", args.INPUT)
+print("OUTPUT", table.concat(args.OUTPUT, ", "))
+print("compress", args.compress, args.c)
+print("include", table.concat(args.include, ", "))
+print("verbose", args.verbose)
+print("color", args.color)
+```
+
+```
+> lua convert.lua -v --compress=lzma -i src -i lib --no-color a.txt b.txt c.txt
+INPUT   a.txt
+OUTPUT  b.txt, c.txt
+compress        lzma    lzma
+include src, lib
+verbose true
+color   false
+```
+
+The help text is made from the same descriptions:
+
+```
+> lua convert.lua --help
+Usage: convert.lua [OPTIONS] [--] INPUT [OUTPUT-1 [OUTPUT-2 [...]]]
+
+ARGUMENTS:
+  INPUT                 path to the input file (required)
+  OUTPUT                path to the output files (optional)
+
+OPTIONS:
+  -c, --compress=FILTER gzip, lzma or none (default: gzip)
+  -i, --include=DIR     folder to search, may be repeated (default: [])
+  -v, --verbose         print more messages
+  --[no-]color          use colors (default: on)
+```
+
+## Kinds of arguments
+
+| Kind | Definition | On the command line | Result |
+| --- | --- | --- | --- |
+| Required argument | `cli:argument("INPUT", "...")` | `a.txt` | `args.INPUT`, a string |
+| Splat argument, may be missing | `cli:splat("OUTPUT", "...")` | `b.txt` | `args.OUTPUT`, a string or nil |
+| Splat argument, several times | `cli:splat("OUTPUT", "...", nil, 10)` | `b.txt c.txt` | `args.OUTPUT`, a list |
+| Option | `cli:option("-c, --compress=FILTER", "...")` | `-c lzma`, `-c=lzma`, `--compress lzma`, `--compress=lzma` | `args.c` and `args.compress`, a string or nil |
+| Option, several times | `cli:option("-i, --include=DIR", "...", {})` | `-i src -i lib` | `args.i` and `args.include`, a list |
+| Flag | `cli:flag("-v, --verbose", "...")` | `-v`, `--verbose` | `args.v` and `args.verbose`, true or nil |
+| Flag that can be negated | `cli:flag("--[no-]color", "...", true)` | `--color`, `--no-color` | `args.color`, true or false |
+| Command | `cli:command("log", "...")` | `log` and its own arguments | see [`cli:command`](#cli-command) |
+
+## Commands
+
+A script can have several commands with their own arguments, like `git`. The results of the handler are the results of `cli:parse()`:
+
+```lua
+-- notes.lua
+local cli = require "cliargs"
+
+cli:set_name("notes.lua")
+cli:command("add", "add a note")
+   :argument("TEXT", "the text of the note")
+   :action(function(args)
+      print("new note: " .. args.TEXT)
+      return true
+   end)
+cli:command("list", "show all notes")
+   :flag("-l, --long", "with date and time")
+   :action(function(args)
+      print("all notes, long: " .. tostring(args.long or false))
+      return true
+   end)
+
+local done, message = cli:parse()
+if done ~= true then       -- without a command, this is the usual table
+   print(message or "no command, see --help")
+   os.exit(1)
+end
+```
+
+```
+> lua notes.lua add "buy milk"
+new note: buy milk
+> lua notes.lua list --long
+all notes, long: true
+```
+
+`lua notes.lua --help` lists the commands, `lua notes.lua add --help` shows the help text of one command.
+
+## Default values from a file
+
+`cli:read_defaults()` reads a file in the format INI, JSON, YAML or Lua, and `cli:load_defaults()` uses the values as defaults. The command line still takes precedence:
+
+```lua
+-- server.lua
+local cli = require "cliargs"
+
+cli:option("--port=PORT", "port of the server", 80)
+cli:flag("--[no-]log", "write a log file", false)
+
+-- server.ini:  [cli]
+--              port=8080
+--              log=true
+local config, message = cli:read_defaults("server.ini")
+if config then
+   assert(cli:load_defaults(config, true))
+else
+   print("using no configuration file: " .. message)
+end
+
+local args = assert(cli:parse())
+print(args.port, args.log)
+```
+
+```
+> lua server.lua
+8080    true
+> lua server.lua --port 9000 --no-log
+9000    false
+```
+
+The modules for all formats (`inifile`, `dkjson` and `lyaml`) are part of OneLuaPro. In an INI file, names of options may only contain letters, digits and `_`.
+
+## Points to note
+
+- Values from the command line are always strings, also `--port 9000`. Convert them with `tonumber()`.
+- `cli:parse()` works only once, because the library unloads itself. Use `cli:parse(nil, true)` if you need it again.
+- `--help` and `-h` always show the help text. `-h` can therefore not be the short key of an option.
+- Everything that starts with `-` is taken for an option, also `-5` and a single `-`. Put `--` in front of such arguments: `lua convert.lua -- -5`. After `--` there are no more options.
+- An option without `=` takes the next argument as its value, whatever it is: in `--compress --verbose`, the value is `--verbose`.
+- Flags cannot be joined: `-ab` is the flag `ab`, not `-a -b`.
+- `--compress=` without a value removes the default value, the result is nil. For an option that may be repeated it is an empty list.
+- The name of a command is found anywhere in front of `--`, also if it was meant as a value. All other arguments belong to the command, so options of the main program do not work together with a command.
+- A flag that was not specified is nil, not false, unless it has a default value.
+- The columns of the help text are only aligned for ASCII characters.
+- To see how a command line is understood, put `--__DUMP__` in front of it: `lua convert.lua --__DUMP__ -v a.txt`.
+
+## Differences to the original module
+
+OneLuaPro corrects some errors of version @CLIARGS_VERSION@. Scripts that also run with a module from another source should not rely on this:
+
+- `cli:read_defaults()` accepts INI files with numbers and with booleans written as `quiet=true`. If the file or the group is missing, it returns nil and a message. The original module raises an error in all these cases.
+- Names of options may start with `no-`, such as `--no-proxy=HOST`. The original module refuses them on the command line.
+- In a definition, a space in front of the value works for all names. The original module makes the name `log_fileFILE` out of `--log_file FILE`.
+- After an empty value (`--include=`), lists and callbacks of the original module contain the text `__CLIARGS_NULL__`.
+- After `--`, the original module still reacts to `--help`, `-h` and the names of commands.
+- `--__DUMP__` shows the values. In the original module all of them are nil.
+
+## Examples
+
+These scripts are installed next to this page, in the folder `examples`:
+
+| Script | Shows |
+| --- | --- |
+| [00_general.lua](examples/00_general.lua) | all kinds of arguments |
+| [01_multiple_options.lua](examples/01_multiple_options.lua) | an option that may be repeated |
+| [02_parse_callbacks.lua](examples/02_parse_callbacks.lua) | a callback for `--version` |
+| [03_config_file.lua](examples/03_config_file.lua) | default values from a configuration file |
+| [04_commands--git.lua](examples/04_commands--git.lua) | commands, one of them in [a file of its own](examples/04_commands--git-log.lua); start it in the folder above `examples` |
+
+# Describing the script
+
+<!-- api: cli:set_name -->
+<!-- api: cli:set_description -->
+<!-- api: cli:argument -->
+<!-- api: cli:splat -->
+<!-- api: cli:option -->
+<!-- api: cli:flag -->
+
+# Defining commands
+
+<!-- api: cli:command -->
+<!-- api: cmd:action -->
+<!-- api: cmd:file -->
+
+# Default values
+
+<!-- api: cli:load_defaults -->
+<!-- api: cli:read_defaults -->
+<!-- api: cli:redefine_default -->
+
+# Reading the command line
+
+<!-- api: cli:parse -->
+<!-- api: cli:cleanup -->
+
+# Help text
+
+<!-- api: cli:print_help -->
+<!-- api: cli:print_usage -->
+<!-- api: cli:get_usage_message -->
+<!-- api: cli:set_colsz -->
+
+# Variables
+
+## cli.VERSION
+
+The version of the module, `"@CLIARGS_VERSION@"`.
+
+## cli.name, cli.description
+
+The values of `cli:set_name()` and `cli:set_description()`.
+
+# Credits and license
+
+lua_cliargs was written by Ahmad Amireh, with contributions by Thijs Schreijer, Jack Lawson, Robert Andrew Ditthardt, Oscar Lim and others. The module is covered by the MIT license.

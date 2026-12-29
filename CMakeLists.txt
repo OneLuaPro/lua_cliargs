@@ -39,7 +39,7 @@
 #
 # Note: As cliargs does not comprise any files to be compiled and linked (just
 # files to be installed properly) the mention of architecture or config is
-# somewhat arbitrary.
+# somewhat arbitrary. The only thing to build is the documentation.
 
 # ------------------------------------------------------------------------------
 # General definitions
@@ -79,8 +79,6 @@ project(cliargs)
 # ------------------------------------------------------------------------------
 # Other settings
 set(CMAKE_VERBOSE_MAKEFILE OFF)
-# cliargs has nothing to build, only some files to install
-set(CMAKE_SKIP_INSTALL_ALL_DEPENDENCY TRUE)
 
 # ------------------------------------------------------------------------------
 # Setup GNU-alike installatin directories
@@ -96,8 +94,44 @@ set(INSTALL_TOP_LDIR
   ${INSTALL_DATAROOTDIR}/lua/${liblua_VERSION_MAJOR}.${liblua_VERSION_MINOR})
 
 # ------------------------------------------------------------------------------
+# Documentation (Pandoc)
+# cliargs.html = doc/oneluapro/cliargs.md.in + the comments of the functions in
+# src. The filter doc/oneluapro/cliargs.lua joins them and compares the page with
+# the source code.
+find_program(PANDOC_EXECUTABLE pandoc DOC "Path to pandoc executable")
+if(NOT PANDOC_EXECUTABLE)
+  message(FATAL_ERROR "Pandoc not found, it is needed to create cliargs.html.")
+endif()
+# version number in the documentation, from src/cliargs.lua
+file(STRINGS src/cliargs.lua _line REGEX "^cli\\.VERSION = ")
+if(NOT _line MATCHES "\"([0-9.]+)\"")
+  message(FATAL_ERROR "No cli.VERSION in src/cliargs.lua.")
+endif()
+set(CLIARGS_VERSION "${CMAKE_MATCH_1}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/cliargs.lua)
+message(STATUS "cliargs version       : ${CLIARGS_VERSION}")
+set(DOC_SOURCE "${PROJECT_BINARY_DIR}/cliargs.md")
+configure_file(doc/oneluapro/cliargs.md.in "${DOC_SOURCE}" @ONLY)
+set(DOC_HTML "${PROJECT_BINARY_DIR}/cliargs.html")
+file(GLOB DOC_EXAMPLES CONFIGURE_DEPENDS examples/*.lua)
+add_custom_command(
+  OUTPUT "${DOC_HTML}"
+  COMMAND ${PANDOC_EXECUTABLE} "${DOC_SOURCE}"
+  -f gfm -t html5 -s --metadata title=lua_cliargs --metadata lang=en
+  --metadata src=src
+  --lua-filter doc/oneluapro/cliargs.lua --toc --toc-depth=2
+  --embed-resources --css doc/oneluapro/cliargs.css -o "${DOC_HTML}"
+  DEPENDS "${DOC_SOURCE}" src/cliargs.lua src/cliargs/core.lua
+  doc/oneluapro/cliargs.lua doc/oneluapro/cliargs.css ${DOC_EXAMPLES}
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  COMMENT "Converting cliargs.md to cliargs.html"
+  VERBATIM
+)
+add_custom_target(cliargs_doc ALL DEPENDS "${DOC_HTML}")
+
+# ------------------------------------------------------------------------------
 # Install cliargs files and docs
 install(FILES src/cliargs.lua DESTINATION ${INSTALL_TOP_LDIR})
 install(DIRECTORY src/cliargs DESTINATION ${INSTALL_TOP_LDIR})
-install(FILES README.html DESTINATION ${INSTALL_DOCDIR})
+install(FILES "${DOC_HTML}" DESTINATION ${INSTALL_DOCDIR})
 install(DIRECTORY examples DESTINATION ${INSTALL_DOCDIR})
